@@ -127,26 +127,36 @@ func handleAudioTrack(
 		defer close(audioIn)
 
 		for {
+			// Check context first
 			select {
 			case <-ctx.Done():
 				return
 			default:
-				// ReadRTP blocks until a packet is available.
-				// We call it on the underlying track's RTP reader.
-				frame, _, err := track.ReadRTP()
-				if err != nil {
-					log.Error("RTP read error — track likely ended", "error", err)
-					return
-				}
+			}
 
-				// RTP payload contains Opus-encoded audio from LiveKit.
-				// Soniox accepts PCM S16LE — we send the raw payload bytes and rely
-				// on Soniox's server-side decoding, specifying format in the handshake.
-				select {
-				case audioIn <- frame.Payload:
-				case <-ctx.Done():
-					return
+			// ReadRTP returns the next RTP packet from the track
+			pkt, _, err := track.ReadRTP()
+			if err != nil {
+				if ctx.Err() != nil {
+					return // clean shutdown
 				}
+				slog.Error("RTP read error", "error", err, "speaker", speakerID)
+				return
+			}
+
+			// pkt.Payload is the raw Opus frame — send directly to Soniox
+			if len(pkt.Payload) == 0 {
+				continue
+			}
+
+			select {
+			case audioIn <- pkt.Payload:
+			case <-ctx.Done():
+				return
+			default:
+				// Drop frame if buffer is full — prevents blocking the RTP reader
+				// Under normal conditions this should never happen
+				slog.Warn("audio buffer full — dropping frame", "speaker", speakerID)
 			}
 		}
 	}()
