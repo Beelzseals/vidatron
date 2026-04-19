@@ -11,12 +11,10 @@ import (
 )
 
 func main() {
-	// ── Structured logger ─────────────────────────────────────────────────
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	})))
 
-	// ── Config ────────────────────────────────────────────────────────────
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("failed to load config", "error", err)
@@ -37,10 +35,11 @@ func main() {
 		os.Exit(1)
 	}
 	defer redisConn.Close()
-	slog.Info("Connected to Redis", "url", cfg.RedisURL)
+	slog.Info("✅ connected to Redis", "url", cfg.RedisURL)
 
-	// ── Room Locker ───────────────────────────────────────────────────────
+	// ── Room Locker + Publisher ───────────────────────────────────────────
 	locker := redisPkg.NewRoomLocker(redisConn, cfg.BotLockTTL)
+	publisher := redisPkg.NewPublisher(redisConn, cfg.RedisStreamMaxLen)
 
 	// ── HTTP Routes ───────────────────────────────────────────────────────
 	mux := http.NewServeMux()
@@ -51,13 +50,14 @@ func main() {
 		w.Write([]byte(`{"status":"ok","service":"go-bot"}`))
 	})
 
-	// LiveKit webhook endpoint
-	webhookHandler := livekitPkg.NewWebhookHandler(cfg, locker)
+	mux.HandleFunc("/livekit/token", livekitPkg.TokenHandler(cfg))
+
+	// Pass publisher into webhook handler
+	webhookHandler := livekitPkg.NewWebhookHandler(cfg, locker, publisher)
 	mux.Handle("/livekit/webhook", webhookHandler)
 
-	// ── Start Server ──────────────────────────────────────────────────────
 	addr := ":" + cfg.BotServerPort
-	slog.Info("Go Bot server starting", "addr", addr)
+	slog.Info("🚀 Go Bot server starting", "addr", addr)
 
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		slog.Error("server crashed", "error", err)
