@@ -1,0 +1,15 @@
+Based on the architecture and current implementation:
+
+---
+
+**1. Redis Stream as the sole buffer between bot and API**
+The Go bot publishes to Redis Streams with approximate `MAXLEN` trimming. If the API consumer group falls behind (slow writes to PostgreSQL, API restart, cold start), segments are silently dropped once the stream is trimmed. There is no dead-letter mechanism and no replay capability beyond what remains in the stream.
+Sol:  use XREADGROUP with XACK only after a successful PostgreSQL write. If the write fails, do not acknowledge, retry on next cycle
+
+**2. Single-bot-per-room lock with no crash recovery**
+The distributed lock (`SET NX EX`) prevents duplicate bots, but if the bot process crashes mid-session, the lock persists until TTL expiry (`BOT_LOCK_TTL_SECONDS`). During that window, no new bot can join the room — the entire room goes dark for transcription with no alerting or fallback path.
+Sol: shorten bot lock ttl and rely on RefreshLock logic only
+
+**3. Soniox WebSocket is an unrecoverable single point of failure per participant**
+`internal/soniox/client.go` opens one WebSocket per audio track. There is no reconnect logic. A transient Soniox outage or connection drop silently kills transcription for that participant for the rest of the session — the audio pipeline goroutine exits and is never respawned.
+Sol: add retry logic to soniox client stream. On error, try to reconnect
