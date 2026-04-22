@@ -36,6 +36,9 @@ desktop.ini
 !.yarn/plugins
 !.yarn/releases
 !.yarn/versions
+.yarn
+
+.vscode
 
 # testing
 /coverage
