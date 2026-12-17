@@ -1,4 +1,4 @@
-# Oktatron mini
+# Vidatron
 
 A real-time transcription platform built on LiveKit (WebRTC). A Go bot joins rooms, captures per-participant audio, transcribes it via Soniox, and publishes segments to Redis Streams. A NestJS GraphQL API consumes those streams, persists segments to PostgreSQL, and serves data to a Next.js frontend.
 
